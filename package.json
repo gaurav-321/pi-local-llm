@@ -1,6 +1,6 @@
 {
   "name": "@gaurav-321/pi-local-llm",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Pi extension: llama-swap provider with dynamic model discovery",
   "type": "module",
   "scripts": {
