@@ -2,7 +2,7 @@
  * Load llama-swap extension configuration from ~/.pi/agent/pi-llama-swap.json.
  */
 
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -77,8 +77,21 @@ function normalizeServer(raw: Partial<LlamaSwapServerConfig>): Partial<LlamaSwap
  * @param raw - Partial config array from JSON.
  * @returns Normalized config array.
  */
-function normalizeServers(raw: Partial<LlamaSwapServerConfig>[]): LlamaSwapServerConfig[] {
-	return raw.map(normalizeServer).filter((s) => s.origin && s.port);
+function normalizeServers(
+	raw: Partial<LlamaSwapServerConfig>[],
+	defaults: LlamaSwapServerConfig,
+	rootContextOverrides?: Record<string, number>,
+): LlamaSwapServerConfig[] {
+	return raw.map((server) => {
+		const normalized = normalizeServer(server);
+		return mergeServerConfig(defaults, {
+			...normalized,
+			contextOverrides: {
+				...(rootContextOverrides ?? {}),
+				...(normalized.contextOverrides ?? {}),
+			},
+		});
+	});
 }
 
 /**
@@ -122,12 +135,17 @@ export async function loadConfig(): Promise<LlamaSwapConfig> {
 
 	const file = await readConfigFile(configPath());
 	if (file) {
+		const rootContextOverrides = normalizeServer(file as Partial<LlamaSwapServerConfig>).contextOverrides;
 		if (file.servers && Array.isArray(file.servers)) {
-			config.servers = normalizeServers(file.servers);
-		} else if (file.origin || file.port) {
-			// Backward compatibility: single server config
-			config.servers = [normalizeServer(file as Partial<LlamaSwapServerConfig>)];
+			config.servers = normalizeServers(file.servers, defaultServer, rootContextOverrides);
+		} else {
+			// Backward compatibility: single server config merged with defaults.
+			config.servers = [mergeServerConfig(defaultServer, normalizeServer(file as Partial<LlamaSwapServerConfig>))];
 		}
+	}
+
+	if (config.servers.length === 0) {
+		config.servers = [defaultServer];
 	}
 
 	// Apply env overrides to all servers
@@ -151,7 +169,11 @@ export async function saveContextOverride(model: string, ctxSize: number | undef
 		if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
 	}
 
-	const overrides = (current.contextOverrides as Record<string, number> | undefined) ?? {};
+	const currentOverrides = current.contextOverrides;
+	const overrides: Record<string, number> =
+		currentOverrides && typeof currentOverrides === "object" && !Array.isArray(currentOverrides)
+			? { ...(currentOverrides as Record<string, number>) }
+			: {};
 	if (ctxSize === undefined) {
 		delete overrides[model];
 	} else {
@@ -159,5 +181,6 @@ export async function saveContextOverride(model: string, ctxSize: number | undef
 	}
 
 	current.contextOverrides = overrides;
+	await mkdir(join(homedir(), ".pi", "agent"), { recursive: true });
 	await writeFile(path, JSON.stringify(current, null, 2), "utf8");
 }

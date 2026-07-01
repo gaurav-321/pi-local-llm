@@ -2,8 +2,7 @@
  * Resolve per-model context windows from llama-swap HTTP APIs only.
  */
 
-import type { LlamaSwapConfig, OpenAIModelEntry } from "./types.js";
-import { buildServerOrigin } from "./url.js";
+import type { LlamaSwapServerConfig, OpenAIModelEntry } from "./types.js";
 
 /** Default context when llama-swap APIs do not report one (256K). */
 export const DEFAULT_CONTEXT_WINDOW = 262_144;
@@ -147,7 +146,7 @@ export function parseContextFromCmd(cmd: string): number | undefined {
  */
 export async function buildModelLimits(
 	entries: OpenAIModelEntry[],
-	config: LlamaSwapConfig,
+	_config: LlamaSwapServerConfig,
 	overrides?: Record<string, number>,
 ): Promise<{ contextByModel: Map<string, number>; maxTokensByModel: Map<string, number> }> {
 	const contextByModel = new Map<string, number>();

@@ -42,19 +42,24 @@ export async function fetchModels(
 		headers.Authorization = `Bearer ${apiKey}`;
 	}
 
+	const timeoutController = signal ? undefined : new AbortController();
+	const timeout = timeoutController ? setTimeout(() => timeoutController.abort(), 3000) : undefined;
+
 	let response: Response;
 	try {
-		response = await fetch(url, { method: "GET", headers, signal });
+		response = await fetch(url, { method: "GET", headers, signal: signal ?? timeoutController?.signal });
 	} catch (err) {
 		const msg = err instanceof Error ? err.message : String(err);
 		throw new LlamaSwapClientError(`Cannot reach llama-swap at ${url}: ${msg}`);
+	} finally {
+		if (timeout) clearTimeout(timeout);
 	}
 
 	if (!response.ok) {
 		const body = await response.text().catch(() => "");
 		const hint =
 			response.status === 401
-				? " Set API key via /llama-swap-api-key or LLAMA_SWAP_API_KEY."
+				? " Set apiKey in ~/.pi/agent/pi-llama-swap.json or LLAMA_SWAP_API_KEY."
 				: "";
 		throw new LlamaSwapClientError(
 			`llama-swap returned ${response.status} ${response.statusText}${body ? `: ${body.slice(0, 200)}` : ""}${hint}`,
@@ -62,16 +67,24 @@ export async function fetchModels(
 		);
 	}
 
-	let payload: OpenAIModelsListResponse;
+	let payload: OpenAIModelsListResponse & { models?: OpenAIModelEntry[] };
 	try {
-		payload = (await response.json()) as OpenAIModelsListResponse;
+		payload = (await response.json()) as OpenAIModelsListResponse & { models?: OpenAIModelEntry[] };
 	} catch {
 		throw new LlamaSwapClientError("Invalid JSON from llama-swap /v1/models");
 	}
 
-	if (!Array.isArray(payload.data)) {
-		throw new LlamaSwapClientError("Unexpected /v1/models response: missing data array");
+	if (Array.isArray(payload.data)) {
+		return payload.data;
+	}
+	if (Array.isArray(payload.models)) {
+		return payload.models
+			.map((model) => ({
+				...model,
+				id: model.id || (model as { model?: string }).model || model.name,
+			}))
+			.filter((model): model is OpenAIModelEntry => typeof model.id === "string" && model.id.length > 0);
 	}
 
-	return payload.data;
+	throw new LlamaSwapClientError("Unexpected /v1/models response: missing data/models array");
 }

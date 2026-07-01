@@ -28,6 +28,26 @@ export interface LlamaSwapConfig {
 export interface OpenAIModelEntry {
 	id: string;
 	name?: string;
+	architecture?: {
+		input_modalities?: string[];
+	};
+	capabilities?:
+		| string[]
+		| {
+				vision?: boolean;
+				reasoning?: boolean | { allowed_options?: string[] };
+			};
+	context_length?: number | string;
+	max_context_length?: number | string;
+	context_window?: number | string;
+	output_length?: number | string;
+	max_tokens?: number | string;
+	meta?: Record<string, unknown>;
+	metadata?: Record<string, unknown>;
+	/** Internal: Pi API endpoint for this discovered model. */
+	_piBaseUrl?: string;
+	/** Internal: detected server flavor for this discovered model. */
+	_piServerType?: "llama-cpp" | "llama-swap" | "lmstudio" | "unknown";
 	[key: string]: unknown;
 }
 
