@@ -1,0 +1,151 @@
+/**
+ * Resolve per-model context windows from llama-swap HTTP APIs only.
+ */
+/** Default context when llama-swap APIs do not report one (256K). */
+export const DEFAULT_CONTEXT_WINDOW = 262_144;
+const DEFAULT_MAX_TOKENS = 8192;
+/**
+ * Coerces a value to a positive integer context size, or undefined if invalid.
+ * @param value - Raw value from JSON.
+ * @returns Valid context window or undefined.
+ */
+function toPositiveInt(value) {
+    if (typeof value === "number" && Number.isInteger(value) && value > 0) {
+        return value;
+    }
+    if (typeof value === "string" && /^\d+$/.test(value)) {
+        const n = Number(value);
+        return n > 0 ? n : undefined;
+    }
+    return undefined;
+}
+/**
+ * Extracts context length from a /v1/models entry (top-level or nested metadata).
+ * @param entry - Model object from llama-swap.
+ * @returns Context window in tokens, or undefined.
+ */
+export function extractContextFromModelEntry(entry) {
+    const topLevel = toPositiveInt(entry.context_length) ??
+        toPositiveInt(entry.max_context_length) ??
+        toPositiveInt(entry.context_window);
+    if (topLevel) {
+        return topLevel;
+    }
+    const meta = entry.meta;
+    if (meta && typeof meta === "object") {
+        const llamaswap = meta.llamaswap;
+        if (llamaswap && typeof llamaswap === "object") {
+            const ls = llamaswap;
+            const fromLs = toPositiveInt(ls.context_length) ??
+                toPositiveInt(ls.context) ??
+                toPositiveInt(ls.max_context) ??
+                toPositiveInt(ls.max_context_length);
+            if (fromLs) {
+                return fromLs;
+            }
+        }
+        const fromMeta = toPositiveInt(meta.n_ctx);
+        if (fromMeta) {
+            return fromMeta;
+        }
+    }
+    const metadata = entry.metadata;
+    if (metadata && typeof metadata === "object") {
+        const md = metadata;
+        const fromMd = toPositiveInt(md.context_length) ?? toPositiveInt(md.context);
+        if (fromMd) {
+            return fromMd;
+        }
+    }
+    return undefined;
+}
+/**
+ * Extracts max output tokens from a /v1/models entry when present.
+ * @param entry - Model object from llama-swap.
+ * @returns Max output tokens or undefined.
+ */
+export function extractMaxTokensFromModelEntry(entry) {
+    const top = toPositiveInt(entry.output_length) ?? toPositiveInt(entry.max_tokens);
+    if (top) {
+        return top;
+    }
+    const meta = entry.meta;
+    if (meta && typeof meta === "object") {
+        const llamaswap = meta.llamaswap;
+        if (llamaswap && typeof llamaswap === "object") {
+            const fromLs = toPositiveInt(llamaswap.output_length) ??
+                toPositiveInt(llamaswap.max_tokens);
+            if (fromLs) {
+                return fromLs;
+            }
+        }
+    }
+    return undefined;
+}
+/**
+ * Parses `-c` or `--ctx-size` from a llama-server command string.
+ * @param cmd - Shell command (may span multiple lines).
+ * @returns Context size in tokens, or undefined.
+ */
+export function parseContextFromCmd(cmd) {
+    const ctxSizeMatch = cmd.match(/(?:^|\s)--ctx-size(?:=|\s+)(\d+)/);
+    if (ctxSizeMatch) {
+        return Number(ctxSizeMatch[1]);
+    }
+    const cMatch = cmd.match(/(?:^|\s)-c(?:=|\s+)(\d+)/);
+    if (cMatch) {
+        return Number(cMatch[1]);
+    }
+    return undefined;
+}
+/**
+ * Builds per-model context and max-token maps from /v1/models response.
+ * @param entries - Models from GET /v1/models.
+ * @param overrides - User overrides (model id -> context tokens).
+ * @returns Context and max-token maps keyed by model id.
+ */
+export async function buildModelLimits(entries, _config, overrides) {
+    const contextByModel = new Map();
+    const maxTokensByModel = new Map();
+    for (const entry of entries) {
+        const fromEntry = extractContextFromModelEntry(entry);
+        if (fromEntry) {
+            contextByModel.set(entry.id, fromEntry);
+        }
+        const maxOut = extractMaxTokensFromModelEntry(entry);
+        if (maxOut) {
+            maxTokensByModel.set(entry.id, maxOut);
+        }
+    }
+    // User overrides beat all discovered values
+    if (overrides) {
+        for (const [id, ctx] of Object.entries(overrides)) {
+            contextByModel.set(id, ctx);
+        }
+    }
+    return { contextByModel, maxTokensByModel };
+}
+/**
+ * Resolves context window for a model id from llama-swap APIs, else default 256K.
+ * @param modelId - Model identifier.
+ * @param contextByModel - Resolved context map.
+ * @returns Context window in tokens.
+ */
+export function resolveContextWindow(modelId, contextByModel) {
+    return contextByModel.get(modelId) ?? DEFAULT_CONTEXT_WINDOW;
+}
+/**
+ * Resolves max output tokens for a model id.
+ * @param modelId - Model identifier.
+ * @param maxTokensByModel - Resolved max-token map.
+ * @param contextWindow - Model context window.
+ * @returns Max output tokens.
+ */
+export function resolveMaxTokens(modelId, maxTokensByModel, contextWindow) {
+    if (maxTokensByModel.has(modelId)) {
+        return maxTokensByModel.get(modelId);
+    }
+    // Default: 1/4 of context window
+    return Math.floor(contextWindow / 4);
+}
+//# sourceMappingURL=context.js.map
