@@ -39,11 +39,6 @@ Create `~/.pi/agent/pi-llama-swap.json`:
 }
 ```
 
-## Commands
-
-| Command | Description |
-|---------|-------------|
-| `/llama-swap-set-context-length <n>` | Override context window for current model |
 
 ## License
 
